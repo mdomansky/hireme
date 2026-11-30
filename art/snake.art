@@ -1,0 +1,11 @@
+# Snake. The head is the dark cell at the end of the body, the food the one
+# ahead of it. 2 is the body, 4 the head and the food.
+name: Snake
+author: mdomansky
+align: center
+---
+2222222222222222222222222222222
+..............................2
+....222222222222222222222222222
+....2..........................
+....22222222222222224.....4....
