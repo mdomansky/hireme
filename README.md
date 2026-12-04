@@ -3,7 +3,20 @@
 Draw a picture on your GitHub contribution graph. Run one command, pick a year
 and a picture, check the preview, confirm. The script makes the commits.
 
-<img src="hireme.jpeg" alt="hire me on a contribution graph"/>
+<img src="images/hireme.jpeg" alt="hire me on a contribution graph"/>
+
+<table>
+  <tr>
+    <td><img src="images/pacman.png" alt="Pac-Man on a contribution graph"/></td>
+    <td><img src="images/mario.png" alt="Mario on a contribution graph"/></td>
+    <td><img src="images/dino.png" alt="Chrome Dino on a contribution graph"/></td>
+  </tr>
+  <tr>
+    <td><img src="images/snake.png" alt="Snake on a contribution graph"/></td>
+    <td><img src="images/piano.png" alt="Piano on a contribution graph"/></td>
+    <td><img src="images/pingpong.png" alt="Pong on a contribution graph"/></td>
+  </tr>
+</table>
 
 Requirements: Git and Python 3. Nothing to install.
 
