@@ -3,7 +3,7 @@
 Draw a picture on your GitHub contribution graph. Run one command, pick a year
 and a picture, check the preview, confirm. The script makes the commits.
 
-<img src="images/hireme.jpeg" alt="hire me on a contribution graph"/>
+<img src="images/hireme.png" alt="hire me on a contribution graph"/>
 
 <table>
   <tr>
