@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import collections
 import datetime
 import os
 import pathlib
@@ -272,6 +273,12 @@ MARKER_FILE = "random.txt"
 # Above this a level 4 day would run past midnight into the next cell.
 MAX_COMMITS_PER_LEVEL = 100
 PUSH_HINT = "git push origin {branch}"
+# GitHub seems to credit only the newest ~1000 commits of one push, so a bigger
+# batch of new commits is published in several pushes of at most this many.
+PUSH_LIMIT = 900
+# A busy year needs a lot of commits a day to match its darkest cell. Past this
+# the picture is not worth drawing there; pick another year.
+MAX_DAILY_COMMITS = 50
 
 
 def git(*args: str, env: dict[str, str] | None = None) -> str:
@@ -302,13 +309,54 @@ def current_branch() -> str:
     return git("rev-parse", "--abbrev-ref", "HEAD")
 
 
-def commits_in_year(year: int) -> int:
+def commit_days(year: int, email: str | None = None) -> collections.Counter:
+    """Commits per day in `year`. Dates are filtered here, not with --since:
+    git stops walking at the first commit that is too old, and a history that
+    was drawn out of order has old commits above newer ones."""
+    args = ["log", "HEAD", "--format=%ad", "--date=short"]
+    if email:
+        args += ["--fixed-strings", f"--author={email}"]
     try:
-        return int(git("rev-list", "--count", "HEAD",
-                       f"--since={year}-01-01T00:00:00",
-                       f"--until={year}-12-31T23:59:59"))
-    except (PreflightError, ValueError):
-        return 0
+        dates = git(*args).split()
+    except PreflightError:
+        return collections.Counter()
+    return collections.Counter(d for d in dates if d.startswith(f"{year}-"))
+
+
+def commits_in_year(year: int) -> int:
+    return sum(commit_days(year).values())
+
+
+def busiest_day(year: int) -> int:
+    """Most commits the configured git user made on one day of the year, here."""
+    try:
+        email = git("config", "user.email") or None
+    except PreflightError:
+        email = None
+    return max(commit_days(year, email).values(), default=0)
+
+
+def pick_commits_per_level(year: int) -> tuple[int, int]:
+    """Commits per level that keep level 4 as dark as the user's busiest day.
+
+    GitHub shades a cell against the busiest day of the year, so one commit per
+    level is plenty in a quiet year and invisible in a busy one.
+    """
+    busiest = busiest_day(year)
+    per_level = max(1, min(MAX_COMMITS_PER_LEVEL, -(-busiest // 4)))
+    return per_level, busiest
+
+
+def push_commands(start: str | None, branch: str) -> list[str]:
+    """Pushes that publish everything after `start`, PUSH_LIMIT commits at a time."""
+    span = f"{start}..HEAD" if start else "HEAD"
+    revs = git("rev-list", "--reverse", span).split()
+    steps = revs[PUSH_LIMIT - 1::PUSH_LIMIT]
+    if steps and steps[-1] == revs[-1]:
+        steps.pop()
+    commands = [f"git push origin {rev}:refs/heads/{branch}" for rev in steps]
+    commands.append(PUSH_HINT.format(branch=branch))
+    return commands
 
 
 def preflight() -> str:
@@ -368,7 +416,10 @@ def make_commits(art: Art, year: int, commits_per_level: int) -> int:
                               encoding="utf-8")
             try:
                 git("add", MARKER_FILE)
-                git("commit", "-q", "-m", message, env=env)
+                # Auto gc would repack in the background while thousands of
+                # commits are still being written, and can lose objects.
+                git("-c", "gc.auto=0", "-c", "maintenance.auto=false",
+                    "commit", "-q", "-m", message, env=env)
             except PreflightError as error:
                 raise PreflightError(
                     f"{error}\nStopped after {done} commits of {total}. "
@@ -433,9 +484,10 @@ def build_parser() -> argparse.ArgumentParser:
                         help="list the available pictures and exit")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the preview and exit, touching nothing")
-    parser.add_argument("--commits-per-level", type=int, default=5, metavar="N",
+    parser.add_argument("--commits-per-level", type=int, default=None, metavar="N",
                         help="commits per level, so level 4 is 4*N commits "
-                             "(default: 5)")
+                             "(default: worked out from your busiest day of "
+                             "that year, at least 1)")
     parser.add_argument("--yes", action="store_true",
                         help="skip the confirmation question")
     parser.add_argument("--no-color", action="store_true",
@@ -446,7 +498,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
-    if not 1 <= args.commits_per_level <= MAX_COMMITS_PER_LEVEL:
+    if args.commits_per_level is not None and not (
+            1 <= args.commits_per_level <= MAX_COMMITS_PER_LEVEL):
         print(f"--commits-per-level is {args.commits_per_level}; pass 1 to "
               f"{MAX_COMMITS_PER_LEVEL}. Below 1 nothing would be drawn, above "
               f"{MAX_COMMITS_PER_LEVEL} a day's commits would spill into the "
@@ -491,7 +544,21 @@ def main(argv: list[str] | None = None) -> int:
         print("no picture chosen; pass --art, or see --list", file=sys.stderr)
         return 2
 
-    preview = render(art, year, args.commits_per_level, use_color(args.no_color))
+    per_level = args.commits_per_level
+    if per_level is None:
+        per_level, busiest = pick_commits_per_level(year)
+        if 4 * per_level > MAX_DAILY_COMMITS:
+            print(f"{year} does not suit a picture: your busiest day there has "
+                  f"{busiest} commits, so the darkest cell would need "
+                  f"{4 * per_level} commits a day, more than the "
+                  f"{MAX_DAILY_COMMITS} this script allows. Pick another "
+                  f"year, or pass --commits-per-level yourself.",
+                  file=sys.stderr)
+            return 2
+        print(f"Using {per_level} commits per level: your busiest day in "
+              f"{year} has {busiest} commits here.", file=sys.stderr)
+
+    preview = render(art, year, per_level, use_color(args.no_color))
     if args.dry_run:
         print(preview)
         return 0
@@ -519,13 +586,23 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
     try:
-        created = make_commits(art, year, args.commits_per_level)
+        start = git("rev-parse", "--verify", "-q", "HEAD")
+    except PreflightError:
+        start = None
+    try:
+        created = make_commits(art, year, per_level)
     except PreflightError as error:
         print(error, file=sys.stderr)
         return 1
 
-    print(f"Created {created} commits. Nothing was pushed. To publish them:")
-    print(f"  {PUSH_HINT.format(branch=branch)}")
+    commands = push_commands(start, branch)
+    if len(commands) > 1:
+        print(f"Created {created} commits. Nothing was pushed. That is too many "
+              f"for one push, so publish them in order, one command at a time:")
+    else:
+        print(f"Created {created} commits. Nothing was pushed. To publish them:")
+    for command in commands:
+        print(f"  {command}")
     return 0
 
 

@@ -40,11 +40,9 @@ Steps:
    python3 draw.py
    ```
 
-4. Push the result:
-
-   ```bash
-   git push origin main
-   ```
+4. Push the result with the command(s) the script prints. A big picture is
+   more commits than GitHub credits from a single push, so the script then
+   prints several pushes: run them one after another.
 
 Give GitHub a few minutes and the picture appears on your profile, in the year
 you picked.
@@ -58,6 +56,7 @@ Every question can also be answered on the command line.
 
 | Option | What it does |
 |---|---|
+| `--commits-per-level N` | Commits per shade level. Default: worked out from your busiest day of that year in this repository, at least 1 |
 | `--year YEAR` | Year to draw in. Default: this year |
 | `--art ID` | Picture id, as shown by `--list` |
 | `--list` | List the pictures and exit |
